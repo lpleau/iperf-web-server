@@ -1,0 +1,52 @@
+services:
+  iperf3-server-1:
+    image: networkstatic/iperf3
+    container_name: iperf3-server-1
+    command: ["-s", "--json", "--forceflush"]
+    ports:
+      - "5201:5201"
+
+  iperf3-server-2:
+    image: networkstatic/iperf3
+    container_name: iperf3-server-2
+    command: ["-s", "--json", "--forceflush"]
+    ports:
+      - "5202:5201"
+
+  iperf3-server-3:
+    image: networkstatic/iperf3
+    container_name: iperf3-server-3
+    command: ["-s", "--json", "--forceflush"]
+    ports:
+      - "5203:5201"
+
+  iperf3-server-4:
+    image: networkstatic/iperf3
+    container_name: iperf3-server-4
+    command: ["-s", "--json", "--forceflush"]
+    ports:
+      - "5204:5201"
+
+  iperf-dashboard:
+    build: ./iperf-dashboard
+    container_name: iperf-dashboard
+    ports:
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./iperf-dashboard-data:/data
+    environment:
+      IPERF_CONTAINERS: "iperf3-server-1,iperf3-server-2,iperf3-server-3,iperf3-server-4"
+      RUN_THRESHOLD_MBPS: "1.0"
+      IDLE_TIMEOUT_SECONDS: "3"
+      DATA_FILE: "/data/last_runs.json"
+    restart: unless-stopped
+
+  logs-web:
+    image: amir20/dozzle:latest
+    container_name: logs-web
+    ports:
+      - "8081:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
