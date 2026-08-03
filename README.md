@@ -14,15 +14,6 @@ The dashboard shows:
 ---
 
 ## Screenshot
-
-Save the screenshot below in your repository as:
-
-```text
-docs/screenshot.png
-```
-
-Then GitHub will render it here:
-
 ```markdown
 ![iperf3 Dashboard](docs/screenshot.png)
 ```
@@ -70,63 +61,12 @@ docker compose version
 Clone this repository:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
-cd YOUR_REPOSITORY
-```
-
-Replace `YOUR_USERNAME/YOUR_REPOSITORY` with your actual GitHub repository path.
-
----
-
-## Docker Compose Configuration
-
-Example `docker-compose.yaml`:
-
-```yaml
-services:
-  iperf3-server-1:
-    image: networkstatic/iperf3
-    container_name: iperf3-server-1
-    command: ["-s", "--json", "--forceflush"]
-    ports:
-      - "5201:5201"
-
-  iperf3-server-2:
-    image: networkstatic/iperf3
-    container_name: iperf3-server-2
-    command: ["-s", "--json", "--forceflush"]
-    ports:
-      - "5202:5201"
-
-  iperf3-server-3:
-    image: networkstatic/iperf3
-    container_name: iperf3-server-3
-    command: ["-s", "--json", "--forceflush"]
-    ports:
-      - "5203:5201"
-
-  iperf3-server-4:
-    image: networkstatic/iperf3
-    container_name: iperf3-server-4
-    command: ["-s", "--json", "--forceflush"]
-    ports:
-      - "5204:5201"
-
-  iperf-dashboard:
-    build: ./iperf-dashboard
-    container_name: iperf-dashboard
-    ports:
-      - "8080:8080"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./iperf-dashboard-data:/data
-    environment:
-      IPERF_CONTAINERS: "iperf3-server-1,iperf3-server-2,iperf3-server-3,iperf3-server-4"
-      DATA_FILE: "/data/last_iperf_results.json"
-    restart: unless-stopped
+git clone https://github.com/lpleau/iperf-web-server.git
+cd iperf-web-server
 ```
 
 ---
+
 
 ## Build and Launch
 
@@ -399,9 +339,3 @@ Then open:
 http://YOUR_SERVER_IP:8090
 ```
 
----
-
-## License
-
-MIT License
-```
