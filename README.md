@@ -1,4 +1,3 @@
-```markdown
 # iperf3 Docker Dashboard
 
 A lightweight web dashboard for monitoring multiple Dockerized `iperf3` servers.
@@ -14,9 +13,6 @@ The dashboard shows:
 ---
 
 ## Screenshot
-```markdown
-![iperf3 Dashboard](docs/screenshot.png)
-```
 
 ![iperf3 Dashboard](docs/screenshot.png)
 
