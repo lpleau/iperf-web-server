@@ -1,4 +1,4 @@
-from conftest import register
+from helpers import register
 
 
 def test_agent_registration_is_accepted_with_valid_pairing_token(client, pair_token):

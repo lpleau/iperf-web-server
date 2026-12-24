@@ -58,6 +58,9 @@ services:
       # one at startup and prints it to its logs (docker logs collector).
       PAIR_TOKEN: "${PAIR_TOKEN:-}"
       IPERF_CONTAINERS: "iperf3-server-1,iperf3-server-2,iperf3-server-3,iperf3-server-4"
+      # Triggerable server name -> host port, matching the containers above
+      # and their published ports (server-N maps to host port 520N).
+      SERVER_PORTS: '{"iperf3-server-1": 5201, "iperf3-server-2": 5202, "iperf3-server-3": 5203, "iperf3-server-4": 5204}'
       RUN_LOG_WATCHER: "1"
     restart: unless-stopped
 

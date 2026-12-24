@@ -2,6 +2,8 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
+# tests.timestamp stays NULL until a Test completes: triggered commands are
+# pending rows with no measurement yet.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agents (
     name TEXT PRIMARY KEY,
@@ -14,7 +16,7 @@ CREATE TABLE IF NOT EXISTS tests (
     server TEXT NOT NULL,
     protocol TEXT NOT NULL,
     duration_seconds REAL,
-    timestamp TEXT NOT NULL,
+    timestamp TEXT,
     client_mbps REAL,
     server_mbps REAL,
     status TEXT NOT NULL DEFAULT 'completed',
@@ -100,7 +102,7 @@ def insert_test(database, payload):
                 payload["server"],
                 payload["protocol"],
                 payload.get("duration_seconds"),
-                payload["timestamp"],
+                payload.get("timestamp"),
                 payload.get("client_mbps"),
                 payload.get("server_mbps"),
                 payload.get("status", "completed"),
@@ -140,6 +142,8 @@ def pending_server_results(database, server, protocol, duration_seconds):
     Candidates must match on server, protocol, and duration so concurrent
     Tests on one server are not crossed. iPerf3 logs carry no Test id, so
     duration plus the caller's time window is the best available correlation.
+    In-progress rows are included: the server's log line can land before the
+    client agent submits its result.
     """
     if duration_seconds is None:
         return []
@@ -148,7 +152,7 @@ def pending_server_results(database, server, protocol, duration_seconds):
             """
             SELECT * FROM tests
             WHERE server = ? AND protocol = ?
-              AND server_mbps IS NULL AND status = 'completed'
+              AND server_mbps IS NULL AND status IN ('in_progress', 'completed')
               AND duration_seconds IS NOT NULL
               AND ABS(duration_seconds - ?) <= ?
             ORDER BY id DESC
@@ -156,3 +160,60 @@ def pending_server_results(database, server, protocol, duration_seconds):
             (server, protocol, duration_seconds, DURATION_TOLERANCE_SECONDS),
         ).fetchall()
         return [dict(row) for row in rows]
+
+
+def agent_count(database):
+    with connection(database) as conn:
+        return conn.execute("SELECT COUNT(*) FROM agents").fetchone()[0]
+
+
+def claim_command(database, agent):
+    """Hand the agent its oldest pending command, marked in_progress.
+
+    Returns the claimed row, or None when nothing is pending (or another
+    poller claimed it first — the status guard makes claiming atomic).
+    """
+    with connection(database) as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM tests
+            WHERE agent = ? AND status = 'pending'
+            ORDER BY id ASC LIMIT 1
+            """,
+            (agent,),
+        ).fetchone()
+        if row is None:
+            return None
+        cursor = conn.execute(
+            "UPDATE tests SET status = 'in_progress' WHERE id = ? AND status = 'pending'",
+            (row["id"],),
+        )
+        if cursor.rowcount == 0:
+            return None
+        conn.commit()
+        return dict(row)
+
+
+def complete_test(database, test_id, agent, client_mbps, duration_seconds, timestamp):
+    """Complete a triggered command row.
+
+    Returns the updated row, or None when the row is missing, belongs to
+    another agent, or is already finished.
+    """
+    with connection(database) as conn:
+        cursor = conn.execute(
+            """
+            UPDATE tests
+            SET client_mbps = ?, duration_seconds = ?, timestamp = ?,
+                status = 'completed'
+            WHERE id = ? AND agent = ? AND status IN ('pending', 'in_progress')
+            """,
+            (client_mbps, duration_seconds, timestamp, test_id, agent),
+        )
+        if cursor.rowcount == 0:
+            return None
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM tests WHERE id = ?", (test_id,)
+        ).fetchone()
+        return dict(row)

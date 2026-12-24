@@ -1,4 +1,4 @@
-from conftest import register
+from helpers import register
 
 
 def test_history_is_readable_by_the_dashboard_without_a_token(client):

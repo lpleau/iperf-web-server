@@ -2,6 +2,7 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import pytest
@@ -9,14 +10,6 @@ import pytest
 from app import create_app
 
 PAIR_TOKEN = "test-pair-token"
-
-
-def register(client, token=None, name="living-room"):
-    """Register a client agent; returns the HTTP response."""
-    headers = {"X-Pair-Token": token} if token else {}
-    return client.post(
-        "/api/agents/register", json={"name": name}, headers=headers
-    )
 
 
 @pytest.fixture()
@@ -30,6 +23,7 @@ def collector(tmp_path):
     app = create_app(
         database=tmp_path / "tests.db",
         pair_token=PAIR_TOKEN,
+        server_ports={"iperf3-server-1": 5201, "iperf3-server-2": 5202},
         frontend_dir=os.path.abspath(
             os.path.join(os.path.dirname(__file__), "..", "..", "..", "frontend")
         ),

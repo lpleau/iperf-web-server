@@ -1,6 +1,8 @@
+import json
 import os
 import secrets
 import threading
+import time
 
 from flask import Flask, jsonify, request, send_from_directory
 
@@ -13,8 +15,32 @@ DEFAULT_FRONTEND_DIR = os.path.abspath(
 
 REQUIRED_RESULT_FIELDS = ("agent", "server", "protocol", "duration_seconds", "client_mbps")
 
+# The spec caps a hub at four client agents.
+MAX_AGENTS = 4
 
-def create_app(database=None, pair_token=None, frontend_dir=None):
+# Long-poll wait ceiling, so a stuck client cannot pin a request forever.
+MAX_POLL_WAIT_SECONDS = 60
+POLL_INTERVAL_SECONDS = 0.5
+
+DEFAULT_SERVER_PORTS = {"iperf3-server-1": 5201, "iperf3-server-2": 5202}
+
+
+def resolve_server_ports(server_ports):
+    """Server name -> iPerf3 port map: argument, else SERVER_PORTS env JSON,
+    else the two-server default."""
+    if server_ports:
+        return {str(name): int(port) for name, port in server_ports.items()}
+    raw = os.environ.get("SERVER_PORTS", "").strip()
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            return {str(name): int(port) for name, port in parsed.items()}
+        except (ValueError, TypeError):
+            pass
+    return dict(DEFAULT_SERVER_PORTS)
+
+
+def create_app(database=None, pair_token=None, server_ports=None, frontend_dir=None):
     app = Flask(__name__)
     app.config["DATABASE"] = str(
         database or os.environ.get("DATA_FILE", "/data/collector.db")
@@ -29,6 +55,8 @@ def create_app(database=None, pair_token=None, frontend_dir=None):
     app.config["FRONTEND_DIR"] = frontend_dir or os.environ.get(
         "FRONTEND_DIR", DEFAULT_FRONTEND_DIR
     )
+
+    app.config["SERVER_PORTS"] = resolve_server_ports(server_ports)
 
     db.init_db(app.config["DATABASE"])
 
@@ -51,6 +79,13 @@ def create_app(database=None, pair_token=None, frontend_dir=None):
         if not isinstance(name, str) or not name.strip():
             return jsonify({"error": "name is required"}), 400
         name = name.strip()
+        if not db.agent_exists(app.config["DATABASE"], name) and (
+            db.agent_count(app.config["DATABASE"]) >= MAX_AGENTS
+        ):
+            return (
+                jsonify({"error": "agent cap reached", "limit": MAX_AGENTS}),
+                409,
+            )
         now = db.utc_now()
         outcome = db.register_agent(app.config["DATABASE"], name, now)
         status = 201 if outcome == "created" else 200
@@ -59,6 +94,86 @@ def create_app(database=None, pair_token=None, frontend_dir=None):
     @app.get("/api/agents")
     def list_agents():
         return jsonify({"agents": db.list_agents(app.config["DATABASE"])})
+
+    @app.get("/api/agents/<agent>/commands")
+    def poll_commands(agent):
+        """Long-poll endpoint the client agent calls; delivers its oldest
+        pending command once, claiming it so no other poller can take it."""
+        rejection = require_pair_token()
+        if rejection is not None:
+            return rejection
+        if not db.agent_exists(app.config["DATABASE"], agent):
+            return jsonify({"error": "agent is not registered", "agent": agent}), 404
+
+        wait = min(
+            max(request.args.get("wait", 0, type=float) or 0, 0),
+            MAX_POLL_WAIT_SECONDS,
+        )
+        deadline = time.monotonic() + wait
+        while True:
+            row = db.claim_command(app.config["DATABASE"], agent)
+            if row is not None:
+                return jsonify({"command": _command_payload(row)}), 200
+            if time.monotonic() >= deadline:
+                return jsonify({"command": None}), 200
+            time.sleep(POLL_INTERVAL_SECONDS)
+
+    def _command_payload(row):
+        return {
+            "id": row["id"],
+            "agent": row["agent"],
+            "server": row["server"],
+            "port": app.config["SERVER_PORTS"].get(row["server"]),
+            "protocol": row["protocol"],
+            "duration_seconds": row["duration_seconds"],
+        }
+
+    @app.post("/api/tests/trigger")
+    def trigger_test():
+        """Dashboard-facing (open on the trusted LAN): queue a Test for an
+        agent to run against one of the hub's iPerf3 servers."""
+        payload = request.get_json(silent=True) or {}
+        agent = payload.get("agent")
+        if not isinstance(agent, str) or not agent.strip():
+            return jsonify({"error": "agent is required"}), 400
+        agent = agent.strip()
+        if not db.agent_exists(app.config["DATABASE"], agent):
+            return jsonify({"error": "agent is not registered", "agent": agent}), 404
+        server = payload.get("server")
+        if server not in app.config["SERVER_PORTS"]:
+            return (
+                jsonify(
+                    {
+                        "error": "unknown server",
+                        "servers": sorted(app.config["SERVER_PORTS"]),
+                    }
+                ),
+                400,
+            )
+        protocol = str(payload.get("protocol", "")).strip().lower()
+        if protocol not in ("tcp", "udp"):
+            return jsonify({"error": "protocol must be tcp or udp"}), 400
+        try:
+            duration = float(payload["duration_seconds"])
+        except (TypeError, ValueError, KeyError):
+            return jsonify({"error": "duration_seconds must be a number"}), 400
+        if duration <= 0:
+            return jsonify({"error": "duration_seconds must be > 0"}), 400
+
+        test_id = db.insert_test(
+            app.config["DATABASE"],
+            {
+                "agent": agent,
+                "server": server,
+                "protocol": protocol,
+                "duration_seconds": duration,
+                "timestamp": None,
+                "client_mbps": None,
+                "server_mbps": None,
+                "status": "pending",
+            },
+        )
+        return jsonify({"test": db.get_test(app.config["DATABASE"], test_id)}), 201
 
     @app.post("/api/tests/results")
     def submit_result():
@@ -90,6 +205,31 @@ def create_app(database=None, pair_token=None, frontend_dir=None):
         agent = payload["agent"]
         if not db.agent_exists(app.config["DATABASE"], agent):
             return jsonify({"error": "agent is not registered", "agent": agent}), 404
+
+        test_id = payload.get("test_id")
+        if test_id is not None:
+            # Result for a triggered command: complete that row instead of
+            # inserting a new one. Ownership and unfinished status are
+            # enforced by complete_test.
+            try:
+                test_id = int(test_id)
+            except (TypeError, ValueError):
+                return jsonify({"error": "test_id must be a number"}), 400
+            completed = db.complete_test(
+                app.config["DATABASE"],
+                test_id,
+                agent,
+                client_mbps,
+                duration,
+                timestamp,
+            )
+            if completed is None:
+                return (
+                    jsonify({"error": "no pending test for this agent", "test_id": test_id}),
+                    404,
+                )
+            return jsonify({"test": completed}), 200
+
         test_id = db.insert_test(
             app.config["DATABASE"],
             {

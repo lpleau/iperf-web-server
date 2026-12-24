@@ -1,0 +1,15 @@
+[Unit]
+Description=iPerf client agent (registers with the hub collector, runs iPerf3 Tests on command)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/iperf-agent.env
+ExecStart=/usr/bin/python3 /opt/iperf-agent/agent.py
+Restart=on-failure
+RestartSec=10
+User=iperf-agent
+
+[Install]
+WantedBy=multi-user.target
