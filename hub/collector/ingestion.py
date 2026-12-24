@@ -13,13 +13,18 @@ def _bps_to_mbps(value):
     return round(float(value) / 1_000_000, 2)
 
 
-def _parse_timestamp(value):
-    if not value:
+def parse_timestamp(value):
+    """Parse an ISO-8601 timestamp into an aware datetime (naive input is
+    read as UTC). Returns None for anything unparseable."""
+    if not isinstance(value, str) or not value:
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
 
 
 def parse_iperf_result(obj):
@@ -69,13 +74,13 @@ def ingest_iperf_json(server, obj, database):
     one exists; otherwise records a server-side-only history entry.
     """
     parsed = parse_iperf_result(obj)
-    server_time = _parse_timestamp(parsed["timestamp"])
+    server_time = parse_timestamp(parsed["timestamp"])
 
     if server_time is not None:
         for candidate in db.pending_server_results(
-            database, server, parsed["protocol"]
+            database, server, parsed["protocol"], parsed["duration_seconds"]
         ):
-            candidate_time = _parse_timestamp(candidate["timestamp"])
+            candidate_time = parse_timestamp(candidate["timestamp"])
             if candidate_time is None:
                 continue
             drift = abs((server_time - candidate_time).total_seconds())

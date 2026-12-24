@@ -11,6 +11,14 @@ from app import create_app
 PAIR_TOKEN = "test-pair-token"
 
 
+def register(client, token=None, name="living-room"):
+    """Register a client agent; returns the HTTP response."""
+    headers = {"X-Pair-Token": token} if token else {}
+    return client.post(
+        "/api/agents/register", json={"name": name}, headers=headers
+    )
+
+
 @pytest.fixture()
 def pair_token():
     return PAIR_TOKEN

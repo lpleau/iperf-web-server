@@ -2,28 +2,44 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js");
 }
 
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
 function mbps(value) {
   if (value === null || value === undefined) return "-";
   return `${value} Mbps`;
 }
 
 function testCard(test) {
-  const card = document.createElement("div");
-  card.className = "test-card";
-  card.innerHTML = `
-    <div class="test-head">
-      <strong>${test.agent || "(server-side only)"}</strong>
-      <span class="status">${test.status}</span>
-    </div>
-    <div class="muted">${test.server} · ${test.protocol} · ${test.duration_seconds ?? "-"}s · ${test.timestamp}</div>
-    <div>
-      <span class="throughput">${mbps(test.client_mbps)}</span>
-      <span class="muted">client</span>
-      &nbsp;·&nbsp;
-      <span class="throughput">${mbps(test.server_mbps)}</span>
-      <span class="muted">server</span>
-    </div>
-  `;
+  // Built with textContent, never innerHTML: agent names and server labels
+  // come from the network and must not be interpreted as markup.
+  const card = el("div", "test-card");
+
+  const head = el("div", "test-head");
+  head.appendChild(el("strong", null, test.agent || "(server-side only)"));
+  head.appendChild(el("span", "status", test.status));
+  card.appendChild(head);
+
+  card.appendChild(
+    el(
+      "div",
+      "muted",
+      `${test.server} · ${test.protocol} · ${test.duration_seconds ?? "-"}s · ${test.timestamp}`
+    )
+  );
+
+  const numbers = el("div");
+  numbers.appendChild(el("span", "throughput", mbps(test.client_mbps)));
+  numbers.appendChild(el("span", "muted", " client-side"));
+  numbers.appendChild(document.createTextNode(" · "));
+  numbers.appendChild(el("span", "throughput", mbps(test.server_mbps)));
+  numbers.appendChild(el("span", "muted", " server-side"));
+  card.appendChild(numbers);
+
   return card;
 }
 
@@ -51,10 +67,9 @@ async function update() {
       agentsEl.innerHTML = '<div class="empty">No client agents registered yet</div>';
     } else {
       for (const agent of agents) {
-        const el = document.createElement("div");
-        el.className = "test-card";
-        el.textContent = agent.name;
-        agentsEl.appendChild(el);
+        const card = el("div", "test-card");
+        card.appendChild(el("strong", null, agent.name));
+        agentsEl.appendChild(card);
       }
     }
   } catch (error) {

@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 SCHEMA = """
@@ -21,75 +22,72 @@ CREATE TABLE IF NOT EXISTS tests (
 );
 """
 
+# Client-side Tests are correlated with server-side results whose durations
+# are within this many seconds.
+DURATION_TOLERANCE_SECONDS = 1.0
+
 
 def utc_now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _connect(database):
+@contextmanager
+def connection(database):
     conn = sqlite3.connect(str(database))
     conn.row_factory = sqlite3.Row
-    return conn
-
-
-def init_db(database):
-    conn = _connect(database)
     try:
-        conn.executescript(SCHEMA)
-        conn.commit()
+        yield conn
     finally:
         conn.close()
 
 
+def init_db(database):
+    with connection(database) as conn:
+        conn.executescript(SCHEMA)
+        conn.commit()
+
+
+def register_agent(database, name, registered_at):
+    """Register or re-register an agent; returns "created" or "updated".
+
+    Insert-then-update makes registration safe under concurrent same-name
+    registrations: the losing racer falls through to the update path.
+    """
+    with connection(database) as conn:
+        try:
+            conn.execute(
+                "INSERT INTO agents (name, registered_at) VALUES (?, ?)",
+                (name, registered_at),
+            )
+            conn.commit()
+            return "created"
+        except sqlite3.IntegrityError:
+            conn.execute(
+                "UPDATE agents SET registered_at = ? WHERE name = ?",
+                (registered_at, name),
+            )
+            conn.commit()
+            return "updated"
+
+
 def agent_exists(database, name):
-    conn = _connect(database)
-    try:
+    with connection(database) as conn:
         row = conn.execute(
             "SELECT name FROM agents WHERE name = ?", (name,)
         ).fetchone()
         return row is not None
-    finally:
-        conn.close()
-
-
-def insert_agent(database, name, registered_at):
-    conn = _connect(database)
-    try:
-        conn.execute(
-            "INSERT INTO agents (name, registered_at) VALUES (?, ?)",
-            (name, registered_at),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-
-def update_agent(database, name, registered_at):
-    conn = _connect(database)
-    try:
-        conn.execute(
-            "UPDATE agents SET registered_at = ? WHERE name = ?",
-            (registered_at, name),
-        )
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def list_agents(database):
-    conn = _connect(database)
-    try:
+    with connection(database) as conn:
         rows = conn.execute(
             "SELECT name, registered_at FROM agents ORDER BY name"
         ).fetchall()
         return [dict(row) for row in rows]
-    finally:
-        conn.close()
 
 
 def insert_test(database, payload):
-    conn = _connect(database)
-    try:
+    with connection(database) as conn:
         cursor = conn.execute(
             """
             INSERT INTO tests
@@ -111,55 +109,50 @@ def insert_test(database, payload):
         )
         conn.commit()
         return cursor.lastrowid
-    finally:
-        conn.close()
 
 
 def list_tests(database, limit=200):
-    conn = _connect(database)
-    try:
+    with connection(database) as conn:
         rows = conn.execute(
             "SELECT * FROM tests ORDER BY id DESC LIMIT ?", (limit,)
         ).fetchall()
         return [dict(row) for row in rows]
-    finally:
-        conn.close()
 
 
 def get_test(database, test_id):
-    conn = _connect(database)
-    try:
+    with connection(database) as conn:
         row = conn.execute("SELECT * FROM tests WHERE id = ?", (test_id,)).fetchone()
         return dict(row) if row else None
-    finally:
-        conn.close()
 
 
 def update_test_server_mbps(database, test_id, server_mbps):
-    conn = _connect(database)
-    try:
+    with connection(database) as conn:
         conn.execute(
             "UPDATE tests SET server_mbps = ? WHERE id = ?",
             (server_mbps, test_id),
         )
         conn.commit()
-    finally:
-        conn.close()
 
 
-def pending_server_results(database, server, protocol):
-    """Client-side Tests still waiting for a server-side number."""
-    conn = _connect(database)
-    try:
+def pending_server_results(database, server, protocol, duration_seconds):
+    """Client-side Tests still waiting for a server-side number.
+
+    Candidates must match on server, protocol, and duration so concurrent
+    Tests on one server are not crossed. iPerf3 logs carry no Test id, so
+    duration plus the caller's time window is the best available correlation.
+    """
+    if duration_seconds is None:
+        return []
+    with connection(database) as conn:
         rows = conn.execute(
             """
             SELECT * FROM tests
             WHERE server = ? AND protocol = ?
               AND server_mbps IS NULL AND status = 'completed'
+              AND duration_seconds IS NOT NULL
+              AND ABS(duration_seconds - ?) <= ?
             ORDER BY id DESC
             """,
-            (server, protocol),
+            (server, protocol, duration_seconds, DURATION_TOLERANCE_SECONDS),
         ).fetchall()
         return [dict(row) for row in rows]
-    finally:
-        conn.close()

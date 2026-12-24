@@ -51,7 +51,11 @@ services:
       - "8090:8090"
     volumes:
       - ./collector-data:/data
+      # The log watcher reads the iPerf3 servers' container logs.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
+      # Set PAIR_TOKEN in hub/.env; if left empty the collector generates
+      # one at startup and prints it to its logs (docker logs collector).
       PAIR_TOKEN: "${PAIR_TOKEN:-}"
       IPERF_CONTAINERS: "iperf3-server-1,iperf3-server-2,iperf3-server-3,iperf3-server-4"
       RUN_LOG_WATCHER: "1"

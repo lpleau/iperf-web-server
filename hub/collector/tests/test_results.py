@@ -8,12 +8,7 @@ RESULT = {
 }
 
 
-def _register(client, pair_token):
-    return client.post(
-        "/api/agents/register",
-        json={"name": "living-room"},
-        headers={"X-Pair-Token": pair_token},
-    )
+from conftest import register
 
 
 def _submit(client, pair_token, payload):
@@ -23,7 +18,7 @@ def _submit(client, pair_token, payload):
 
 
 def test_submitted_client_agent_result_appears_in_history(client, pair_token):
-    _register(client, pair_token)
+    register(client, token=pair_token)
     response = _submit(client, pair_token, RESULT)
     assert response.status_code == 201
     tests = client.get("/api/tests").get_json()["tests"]
@@ -49,6 +44,18 @@ def test_result_submission_is_rejected_for_unregistered_agent(client, pair_token
 
 
 def test_result_submission_rejects_malformed_payload(client, pair_token):
-    _register(client, pair_token)
+    register(client, token=pair_token)
     response = _submit(client, pair_token, {"agent": "living-room"})
+    assert response.status_code == 400
+
+
+def test_result_submission_rejects_unknown_protocol(client, pair_token):
+    register(client, token=pair_token)
+    response = _submit(client, pair_token, dict(RESULT, protocol="sctp"))
+    assert response.status_code == 400
+
+
+def test_result_submission_rejects_malformed_timestamp(client, pair_token):
+    register(client, token=pair_token)
+    response = _submit(client, pair_token, dict(RESULT, timestamp="not-a-timestamp"))
     assert response.status_code == 400

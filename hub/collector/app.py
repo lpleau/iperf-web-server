@@ -5,7 +5,7 @@ import threading
 from flask import Flask, jsonify, request, send_from_directory
 
 import db
-from ingestion import ingest_iperf_json
+from ingestion import ingest_iperf_json, parse_timestamp
 
 DEFAULT_FRONTEND_DIR = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "frontend")
@@ -33,7 +33,11 @@ def create_app(database=None, pair_token=None, frontend_dir=None):
     db.init_db(app.config["DATABASE"])
 
     def require_pair_token():
-        if request.headers.get("X-Pair-Token", "") != app.config["PAIR_TOKEN"]:
+        """None when the request carries a valid pairing token; otherwise
+        the error response to return."""
+        provided = request.headers.get("X-Pair-Token", "").encode("utf-8")
+        expected = app.config["PAIR_TOKEN"].encode("utf-8")
+        if not secrets.compare_digest(provided, expected):
             return jsonify({"error": "invalid pairing token"}), 401
         return None
 
@@ -48,11 +52,9 @@ def create_app(database=None, pair_token=None, frontend_dir=None):
             return jsonify({"error": "name is required"}), 400
         name = name.strip()
         now = db.utc_now()
-        if db.agent_exists(app.config["DATABASE"], name):
-            db.update_agent(app.config["DATABASE"], name, now)
-            return jsonify({"agent": {"name": name, "registered_at": now}}), 200
-        db.insert_agent(app.config["DATABASE"], name, now)
-        return jsonify({"agent": {"name": name, "registered_at": now}}), 201
+        outcome = db.register_agent(app.config["DATABASE"], name, now)
+        status = 201 if outcome == "created" else 200
+        return jsonify({"agent": {"name": name, "registered_at": now}}), status
 
     @app.get("/api/agents")
     def list_agents():
@@ -78,16 +80,22 @@ def create_app(database=None, pair_token=None, frontend_dir=None):
             return jsonify({"error": "duration_seconds and client_mbps must be numbers"}), 400
         if duration <= 0 or client_mbps < 0:
             return jsonify({"error": "duration_seconds must be > 0 and client_mbps >= 0"}), 400
+        protocol = str(payload["protocol"]).strip().lower()
+        if protocol not in ("tcp", "udp"):
+            return jsonify({"error": "protocol must be tcp or udp"}), 400
+        timestamp = payload.get("timestamp")
+        if timestamp is not None and parse_timestamp(timestamp) is None:
+            return jsonify({"error": "timestamp must be ISO-8601"}), 400
+        timestamp = timestamp or db.utc_now()
         agent = payload["agent"]
         if not db.agent_exists(app.config["DATABASE"], agent):
             return jsonify({"error": "agent is not registered", "agent": agent}), 404
-        timestamp = payload.get("timestamp") or db.utc_now()
         test_id = db.insert_test(
             app.config["DATABASE"],
             {
                 "agent": agent,
                 "server": payload["server"],
-                "protocol": str(payload["protocol"]).lower(),
+                "protocol": protocol,
                 "duration_seconds": duration,
                 "timestamp": timestamp,
                 "client_mbps": client_mbps,
