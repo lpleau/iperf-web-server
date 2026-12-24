@@ -31,6 +31,9 @@ dashboard-facing reads and the trigger are open on the trusted LAN.
 - `GET /api/tests` — Test history (open)
 - `GET /api/agents` — registered client agents (open)
 - `GET /api/servers` — the configured triggerable iPerf3 servers (open)
+- `GET /api/comparisons/server-client` — server-side vs client-side throughput per completed Test (open)
+- `GET /api/comparisons/agents` — client agents side by side with per-agent aggregates (open)
+- `GET /api/comparisons/timeline?agent=<name>|server=<name>` — Tests over time for one client agent or one iPerf3 server (open)
 - `/` and `/<path:filename>` — the PWA frontend and its assets
 
 ## Tests

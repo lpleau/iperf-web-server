@@ -276,6 +276,38 @@ def create_app(database=None, pair_token=None, server_ports=None, frontend_dir=N
         limit = request.args.get("limit", 200, type=int)
         return jsonify({"tests": db.list_tests(app.config["DATABASE"], limit)})
 
+    @app.get("/api/comparisons/server-client")
+    def server_client_comparison():
+        """Dashboard-facing: server-side vs client-side throughput for the
+        same Test (open on the trusted LAN)."""
+        return jsonify(
+            {"comparisons": db.server_client_comparisons(app.config["DATABASE"])}
+        )
+
+    @app.get("/api/comparisons/agents")
+    def agent_comparison():
+        """Dashboard-facing: client agents side by side with per-agent
+        client-side aggregates (open on the trusted LAN)."""
+        return jsonify(
+            {"comparisons": db.agent_comparisons(app.config["DATABASE"])}
+        )
+
+    @app.get("/api/comparisons/timeline")
+    def timeline_comparison():
+        """Dashboard-facing: Tests over time for one client agent or one
+        iPerf3 server (open on the trusted LAN). Exactly one filter."""
+        agent = request.args.get("agent")
+        server = request.args.get("server")
+        if bool(agent) == bool(server):
+            return jsonify({"error": "provide exactly one of agent or server"}), 400
+        return jsonify(
+            {
+                "comparisons": db.timeline_comparisons(
+                    app.config["DATABASE"], agent=agent, server=server
+                )
+            }
+        )
+
     @app.get("/")
     def index():
         return send_from_directory(app.config["FRONTEND_DIR"], "index.html")

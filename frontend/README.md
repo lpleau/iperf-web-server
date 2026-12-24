@@ -12,8 +12,16 @@ final result, so a running Test shows its state (queued → running), not
 mid-test throughput. Server picker contents come from `GET /api/servers`;
 tests are never scheduled or run in the background anywhere in the stack.
 
+The Compare card holds three views behind tabs, readable on phone and desktop
+from the same PWA: server-vs-client throughput for the same Test (a missing
+server-side number renders as pending, never invented), client agents side by
+side (latest / best / average client-side per agent; every registered agent
+appears even with no completed Tests), and a per-device or per-server
+timeline over time — all statuses, oldest first, throughput bars scaled to
+the widest result in view.
+
 The single throughput accent color marks throughput numbers and completed
-results; state badges and trigger feedback use their own colors so the
-numbers stay the loudest thing on the card.
+results; state badges, trigger feedback, and view selection use their own
+colors so the numbers stay the loudest thing on the card.
 
 Served by the collector from this directory (`FRONTEND_DIR`). Icons are generated with `python frontend/icons/make_icons.py`.

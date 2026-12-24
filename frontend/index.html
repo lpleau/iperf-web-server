@@ -44,6 +44,18 @@
         <h2>Test history</h2>
         <div id="history" class="history"></div>
       </section>
+      <section class="card">
+        <h2>Compare</h2>
+        <div class="tabs" role="tablist" aria-label="Comparison views">
+          <button type="button" class="tab active" data-view="server-client"
+                  aria-selected="true">Server vs client</button>
+          <button type="button" class="tab" data-view="agents"
+                  aria-selected="false">Agents</button>
+          <button type="button" class="tab" data-view="timeline"
+                  aria-selected="false">Timeline</button>
+        </div>
+        <div id="compare-pane" class="compare-pane"></div>
+      </section>
     </div>
     <section class="card">
       <h2>Client agents</h2>

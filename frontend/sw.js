@@ -1,4 +1,4 @@
-const CACHE = "iperf-dashboard-v2";
+const CACHE = "iperf-dashboard-v3";
 const ASSETS = [
   "/",
   "/styles.css",

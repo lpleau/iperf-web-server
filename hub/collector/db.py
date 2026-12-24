@@ -138,6 +138,89 @@ def get_test(database, test_id):
         return dict(row) if row else None
 
 
+# Comparison reads: the three settled comparisons of the platform spec, as
+# dashboard-facing queries over Test history. Only completed client-side
+# Tests carry numbers to compare; pending/in-progress rows show state, not
+# throughput.
+
+
+def server_client_comparisons(database):
+    """Server-side vs client-side throughput for the same Test.
+
+    Completed client-side Tests, newest first, each carrying both ends of
+    the measurement. server_mbps stays NULL until the server log ingestion
+    correlates a result (duration plus time window), so the UI must render
+    the missing end honestly rather than invent one.
+    """
+    with connection(database) as conn:
+        rows = conn.execute(
+            """
+            SELECT id, agent, server, protocol, duration_seconds, timestamp,
+                   client_mbps, server_mbps
+            FROM tests
+            WHERE status = 'completed' AND client_mbps IS NOT NULL
+            ORDER BY id DESC
+            """,
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def agent_comparisons(database):
+    """Client agents side by side: per-agent client-side aggregates.
+
+    Every registered agent appears, even with no completed Tests (zero
+    counts and NULL numbers). Server-side-only rows (agent NULL) are never
+    attributed to an agent. Latest is the most recent completed Test by
+    insertion order, not the best one.
+    """
+    with connection(database) as conn:
+        rows = conn.execute(
+            """
+            SELECT a.name AS agent,
+                   COUNT(t.id) AS completed_tests,
+                   MAX(t.client_mbps) AS best_client_mbps,
+                   AVG(t.client_mbps) AS average_client_mbps,
+                   (SELECT t2.client_mbps
+                    FROM tests t2
+                    WHERE t2.agent = a.name
+                      AND t2.status = 'completed'
+                      AND t2.client_mbps IS NOT NULL
+                    ORDER BY t2.id DESC LIMIT 1) AS latest_client_mbps
+            FROM agents a
+            LEFT JOIN tests t
+              ON t.agent = a.name
+             AND t.status = 'completed'
+             AND t.client_mbps IS NOT NULL
+            GROUP BY a.name
+            ORDER BY a.name
+            """,
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def timeline_comparisons(database, agent=None, server=None):
+    """Tests over time for one client agent or one iPerf3 server.
+
+    Exactly one filter is required (the route validates). All statuses
+    appear — a timeline shows what happened, including queued, running, and
+    failed Tests — oldest first so the view reads forward in time.
+    """
+    column = "agent" if agent else "server"
+    value = agent or server
+    with connection(database) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT id, agent, server, protocol, duration_seconds, timestamp,
+                   client_mbps, server_mbps, status
+            FROM tests
+            WHERE {column} = ?
+            ORDER BY id ASC
+            """,
+            (value,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
 def update_test_server_mbps(database, test_id, server_mbps):
     with connection(database) as conn:
         conn.execute(
