@@ -41,6 +41,9 @@ Then keep `IPERF_CONTAINERS` / `SERVER_PORTS` in `hub/.env` in sync with the ser
 - `IPERF_CONTAINERS` — containers whose JSON logs the collector ingests for server-side results.
 - `SERVER_PORTS` — triggerable server name → host port map.
 
+After editing `.env`, recreate the collector so the new values take effect:
+`docker compose up -d collector`.
+
 Test history persists in `hub/collector-data/` (SQLite, survives restarts).
 
 ## Files

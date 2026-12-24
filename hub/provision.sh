@@ -14,7 +14,19 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 HUB_HOSTNAME=iperfserver
 
 sudo apt-get update
-sudo apt-get install -y docker.io docker-compose-plugin avahi-daemon avahi-utils nss-mdns
+sudo apt-get install -y ca-certificates curl gnupg lsb-release
+
+# Docker's official apt repo. Stock Raspberry Pi OS / Debian ships docker.io
+# without the Docker Compose plugin, and the stack uses `docker compose`
+# (v2), so provision from download.docker.com per Docker's Debian docs.
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/debian/gpg |
+    sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian $(lsb_release -cs) stable" |
+    sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin avahi-daemon avahi-utils nss-mdns
 
 # Avahi announces the system hostname, so naming the host iperfserver is
 # what makes the hub reachable as iperfserver.local on the LAN.
@@ -67,8 +79,9 @@ fi
 
 echo
 echo "hub is provisioned: http://$HUB_HOSTNAME.local:8090"
-if sudo docker logs collector 2>&1 | grep -q "generated token"; then
-    sudo docker logs collector 2>&1 | grep "generated token"
+token_line=$(sudo docker logs collector 2>&1 | grep "generated token" || true)
+if [ -n "$token_line" ]; then
+    echo "$token_line"
     echo "use that token in client-agent/install.sh (or set PAIR_TOKEN in hub/.env)"
 else
     echo "PAIR_TOKEN is set in hub/.env; client agents pair with that token"
