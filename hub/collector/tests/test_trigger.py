@@ -1,23 +1,8 @@
-from helpers import register
-
-TRIGGER = {
-    "agent": "living-room",
-    "server": "iperf3-server-1",
-    "protocol": "tcp",
-    "duration_seconds": 10,
-}
+from helpers import TRIGGER, poll_commands, register
 
 
 def _trigger(client, payload=None):
     return client.post("/api/tests/trigger", json=TRIGGER if payload is None else payload)
-
-
-def _poll(client, pair_token, agent="living-room", wait=0):
-    return client.get(
-        f"/api/agents/{agent}/commands",
-        query_string={"wait": wait},
-        headers={"X-Pair-Token": pair_token},
-    )
 
 
 def test_trigger_creates_a_pending_command_for_the_agent(client, pair_token):
@@ -26,7 +11,7 @@ def test_trigger_creates_a_pending_command_for_the_agent(client, pair_token):
     assert response.status_code == 201
     assert response.get_json()["test"]["status"] == "pending"
 
-    poll = _poll(client, pair_token)
+    poll = poll_commands(client, pair_token)
     command = poll.get_json()["command"]
     assert command is not None
     assert command["server"] == "iperf3-server-1"

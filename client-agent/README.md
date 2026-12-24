@@ -34,11 +34,17 @@ writes `/etc/iperf-agent.env` (root-owned, mode 0600), and enables the
 - On a command it runs `iperf3 -c <hub> -p <port> -t <duration> -J` (plus `-u`
   for UDP), reads client-side throughput from `sum_received`, and submits the
   result against the command's test id.
-- Failures are logged to journald and retried; a rejected pairing token is
-  fatal to the process (systemd restarts it with backoff — fix the token in
-  `/etc/iperf-agent.env`).
-- If the agent dies mid-Test, the command row stays `in_progress` in history
-  until a new result completes it; re-triggering creates a fresh Test.
+- Transient failures (unreachable collector, iPerf3 error) are logged to
+  journald and retried on the next cycle. If a Test itself fails — server
+  unreachable, timeout — the agent reports it and the Test is recorded as
+  `failed` in history instead of being silently abandoned; re-trigger to run
+  it again.
+- If the agent process itself dies mid-Test (power loss, kill -9), the row
+  stays `in_progress` in history; re-trigger to run a fresh Test.
+- A rejected pairing token is fatal to the process: the agent exits cleanly
+  (so systemd does not restart it into a loop) with the reason in journald.
+  Fix the token in `/etc/iperf-agent.env`, then
+  `sudo systemctl restart iperf-agent`.
 
 ## Files
 

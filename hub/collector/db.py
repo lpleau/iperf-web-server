@@ -49,27 +49,38 @@ def init_db(database):
         conn.commit()
 
 
-def register_agent(database, name, registered_at):
-    """Register or re-register an agent; returns "created" or "updated".
+def register_agent(database, name, registered_at, max_agents):
+    """Register a new agent up to max_agents, or refresh an existing one.
 
-    Insert-then-update makes registration safe under concurrent same-name
-    registrations: the losing racer falls through to the update path.
+    The cap check and the insert happen as one INSERT ... SELECT statement,
+    atomic in a single transaction, so concurrent new registrations cannot
+    together push the hub past its cap. Returns "created", "updated", or
+    "capped".
     """
     with connection(database) as conn:
-        try:
-            conn.execute(
-                "INSERT INTO agents (name, registered_at) VALUES (?, ?)",
-                (name, registered_at),
-            )
+        cursor = conn.execute(
+            """
+            INSERT INTO agents (name, registered_at)
+            SELECT ?, ?
+            WHERE NOT EXISTS (SELECT 1 FROM agents WHERE name = ?)
+              AND (SELECT COUNT(*) FROM agents) < ?
+            """,
+            (name, registered_at, name, max_agents),
+        )
+        if cursor.rowcount:
             conn.commit()
             return "created"
-        except sqlite3.IntegrityError:
+        row = conn.execute(
+            "SELECT name FROM agents WHERE name = ?", (name,)
+        ).fetchone()
+        if row is not None:
             conn.execute(
                 "UPDATE agents SET registered_at = ? WHERE name = ?",
                 (registered_at, name),
             )
             conn.commit()
             return "updated"
+        return "capped"
 
 
 def agent_exists(database, name):
@@ -162,9 +173,26 @@ def pending_server_results(database, server, protocol, duration_seconds):
         return [dict(row) for row in rows]
 
 
-def agent_count(database):
+def fail_test(database, test_id, agent):
+    """Mark a claimed Test as failed.
+
+    Returns the updated row, or None when the row is missing, belongs to
+    another agent, or is already finished — a failed Test stays visible in
+    history instead of the command being silently abandoned.
+    """
     with connection(database) as conn:
-        return conn.execute("SELECT COUNT(*) FROM agents").fetchone()[0]
+        cursor = conn.execute(
+            """
+            UPDATE tests SET status = 'failed'
+            WHERE id = ? AND agent = ? AND status IN ('pending', 'in_progress')
+            """,
+            (test_id, agent),
+        )
+        if cursor.rowcount == 0:
+            return None
+        conn.commit()
+        row = conn.execute("SELECT * FROM tests WHERE id = ?", (test_id,)).fetchone()
+        return dict(row)
 
 
 def claim_command(database, agent):

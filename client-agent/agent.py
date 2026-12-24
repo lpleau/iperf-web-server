@@ -24,7 +24,12 @@ RETRY_SECONDS = 5
 
 
 class AgentError(RuntimeError):
-    """Raised when the collector rejects us or is unreachable."""
+    """Raised when the collector is unreachable or misbehaves."""
+
+
+class PairingTokenRejected(AgentError):
+    """Raised when the collector rejects our pairing token: needs human
+    action, so the daemon exits cleanly instead of retrying."""
 
 
 def utc_now():
@@ -71,7 +76,7 @@ class CollectorClient:
     def register(self, name):
         status, body = self._request("POST", "/api/agents/register", {"name": name})
         if status == 401:
-            raise AgentError("pairing token rejected; check PAIR_TOKEN")
+            raise PairingTokenRejected("pairing token rejected; check PAIR_TOKEN")
         return status, body
 
     def poll(self, agent, wait):
@@ -82,10 +87,17 @@ class CollectorClient:
     def submit(self, result):
         return self._request("POST", "/api/tests/results", result)
 
+    def fail(self, test_id, agent):
+        return self._request("POST", f"/api/tests/{test_id}/fail", {"agent": agent})
+
 
 def run_one_cycle(client, agent_name, runner, poll_wait=0, log=print):
-    """One register -> poll -> run -> submit pass. Returns the command run,
-    or None when no command was pending."""
+    """One register -> poll -> run -> submit pass.
+
+    Returns the claimed command when one was delivered, else None. If the
+    Test itself fails (iPerf3 error), the command is recorded as failed so
+    it is not silently abandoned in history.
+    """
     client.register(agent_name)
     _, body = client.poll(agent_name, poll_wait)
     command = body.get("command")
@@ -93,7 +105,13 @@ def run_one_cycle(client, agent_name, runner, poll_wait=0, log=print):
         return None
 
     log(f"running test {command['id']}: {command['protocol']} {command['duration_seconds']}s")
-    client_mbps = runner(command)
+    try:
+        client_mbps = runner(command)
+    except IperfError as error:
+        log(f"test failed: {error}")
+        client.fail(command["id"], agent_name)
+        return None
+
     result = {
         "test_id": command["id"],
         "agent": agent_name,
@@ -110,19 +128,20 @@ def run_one_cycle(client, agent_name, runner, poll_wait=0, log=print):
 
 
 def daemon_loop(client, agent_name, runner, poll_wait=POLL_WAIT_SECONDS, log=print, sleep=time.sleep):
-    """Run cycles forever; failures are logged and retried, never fatal
-    except for a rejected pairing token, which needs human action."""
+    """Run cycles forever; transient failures are logged and retried.
+
+    Returns 0 when the pairing token is rejected: that needs human action,
+    so the process exits cleanly and systemd's on-failure restart does not
+    turn it into an infinite loop.
+    """
     while True:
         try:
             run_one_cycle(client, agent_name, runner, poll_wait=poll_wait, log=log)
-        except AgentError as error:
-            if "pairing token rejected" in str(error):
-                log(str(error))
-                return 1
+        except PairingTokenRejected as error:
+            log(str(error))
+            return 0
+        except (AgentError, IperfError, OSError) as error:
             log(f"agent error: {error}")
-            sleep(RETRY_SECONDS)
-        except (IperfError, OSError) as error:
-            log(f"test failed: {error}")
             sleep(RETRY_SECONDS)
 
 
@@ -137,7 +156,7 @@ def main():
 
     client = CollectorClient(base_url, pair_token)
     runner = lambda command: run_test(command, derive_hub_host(base_url))
-    return daemon_loop(client, agent_name, runner) or 0
+    return daemon_loop(client, agent_name, runner)
 
 
 if __name__ == "__main__":

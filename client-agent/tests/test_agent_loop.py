@@ -3,7 +3,8 @@ import urllib.request
 
 import pytest
 
-from agent import AgentError, CollectorClient, derive_hub_host, run_one_cycle
+from agent import AgentError, CollectorClient, daemon_loop, derive_hub_host, run_one_cycle
+from iperf import IperfError
 
 TRIGGER = {
     "agent": "kitchen",
@@ -74,3 +75,25 @@ def test_derive_hub_host_from_the_collector_url():
     # comes from COLLECTOR_URL and needs no separate configuration.
     assert derive_hub_host("http://iperfserver.local:8090") == "iperfserver.local"
     assert derive_hub_host("http://10.0.0.5:8090/") == "10.0.0.5"
+
+
+def test_a_failed_runner_marks_the_test_failed_not_abandoned(live_collector):
+    client = CollectorClient(live_collector, "test-pair-token")
+    client.register("kitchen")
+    _trigger(live_collector)
+
+    def runner(command):
+        raise IperfError("iperf3 failed: connection refused")
+
+    run_one_cycle(client, "kitchen", runner)
+
+    tests = _list_tests(live_collector)
+    assert len(tests) == 1
+    assert tests[0]["status"] == "failed"
+
+
+def test_daemon_loop_gives_up_on_a_rejected_pairing_token(live_collector):
+    client = CollectorClient(live_collector, "wrong-token")
+    # A rejected token needs human action: exit cleanly (0) so systemd's
+    # on-failure restart does not spin, with the reason left in journald.
+    assert daemon_loop(client, "kitchen", lambda command: None) == 0

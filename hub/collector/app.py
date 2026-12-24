@@ -79,15 +79,15 @@ def create_app(database=None, pair_token=None, server_ports=None, frontend_dir=N
         if not isinstance(name, str) or not name.strip():
             return jsonify({"error": "name is required"}), 400
         name = name.strip()
-        if not db.agent_exists(app.config["DATABASE"], name) and (
-            db.agent_count(app.config["DATABASE"]) >= MAX_AGENTS
-        ):
+        now = db.utc_now()
+        outcome = db.register_agent(
+            app.config["DATABASE"], name, now, MAX_AGENTS
+        )
+        if outcome == "capped":
             return (
                 jsonify({"error": "agent cap reached", "limit": MAX_AGENTS}),
                 409,
             )
-        now = db.utc_now()
-        outcome = db.register_agent(app.config["DATABASE"], name, now)
         status = 201 if outcome == "created" else 200
         return jsonify({"agent": {"name": name, "registered_at": now}}), status
 
@@ -244,6 +244,26 @@ def create_app(database=None, pair_token=None, server_ports=None, frontend_dir=N
             },
         )
         return jsonify({"test": db.get_test(app.config["DATABASE"], test_id)}), 201
+
+    @app.post("/api/tests/<int:test_id>/fail")
+    def fail_command(test_id):
+        """The agent reports that a claimed Test could not be run (iPerf3
+        failure, unreachable server), so the command is recorded as failed
+        instead of being silently abandoned."""
+        rejection = require_pair_token()
+        if rejection is not None:
+            return rejection
+        payload = request.get_json(silent=True) or {}
+        agent = payload.get("agent")
+        if not isinstance(agent, str) or not agent.strip():
+            return jsonify({"error": "agent is required"}), 400
+        failed = db.fail_test(app.config["DATABASE"], test_id, agent.strip())
+        if failed is None:
+            return (
+                jsonify({"error": "no unfinished test for this agent", "test_id": test_id}),
+                404,
+            )
+        return jsonify({"test": failed}), 200
 
     @app.get("/api/tests")
     def list_tests():

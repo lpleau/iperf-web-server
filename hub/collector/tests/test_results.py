@@ -8,7 +8,7 @@ RESULT = {
 }
 
 
-from helpers import register
+from helpers import TRIGGER, poll_commands, register
 
 
 def _submit(client, pair_token, payload):
@@ -61,27 +61,10 @@ def test_result_submission_rejects_malformed_timestamp(client, pair_token):
     assert response.status_code == 400
 
 
-TRIGGER = {
-    "agent": "living-room",
-    "server": "iperf3-server-1",
-    "protocol": "tcp",
-    "duration_seconds": 10,
-}
-
-
-def _claim(client, pair_token, agent="living-room"):
-    response = client.get(
-        f"/api/agents/{agent}/commands",
-        query_string={"wait": 0},
-        headers={"X-Pair-Token": pair_token},
-    )
-    return response.get_json()["command"]
-
-
 def test_submitted_result_completes_its_triggered_command(client, pair_token):
     register(client, token=pair_token)
     assert client.post("/api/tests/trigger", json=TRIGGER).status_code == 201
-    command = _claim(client, pair_token)
+    command = poll_commands(client, pair_token).get_json()["command"]
 
     response = _submit(
         client,
@@ -103,7 +86,7 @@ def test_a_result_cannot_complete_another_agents_command(client, pair_token):
     register(client, token=pair_token, name="living-room")
     register(client, token=pair_token, name="garage")
     client.post("/api/tests/trigger", json=TRIGGER)
-    command = _claim(client, pair_token)
+    command = poll_commands(client, pair_token).get_json()["command"]
 
     response = _submit(
         client, pair_token, dict(RESULT, agent="garage", test_id=command["id"])

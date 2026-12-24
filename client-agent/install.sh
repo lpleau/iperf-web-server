@@ -37,4 +37,9 @@ sudo cp "$SCRIPT_DIR/iperf-agent.service" /etc/systemd/system/iperf-agent.servic
 sudo systemctl daemon-reload
 sudo systemctl enable --now iperf-agent
 
-echo "iperf-agent installed: $(systemctl is-active iperf-agent)"
+status=$(systemctl is-active iperf-agent)
+echo "iperf-agent installed: $status"
+if [ "$status" != active ]; then
+    echo "service failed to start; check: journalctl -u iperf-agent" >&2
+    exit 1
+fi
