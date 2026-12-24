@@ -36,10 +36,9 @@ def extract_json_results(buffer):
 def watch_container_logs(container_names, ingest):
     """Follow iPerf3 server container logs and hand each JSON result to ingest.
 
-    Mirrors the legacy dashboard's log-watching loop, but delegates every
-    parsed result to the collector's ingestion path. The docker import is
-    lazy so the module can be imported (and the collector tested) without
-    Docker present. One thread follows each container, as in the legacy code.
+    The docker import is lazy so the module can be imported (and the
+    collector tested) without Docker present. One thread follows each
+    container; a missing container is retried every 5 seconds.
     """
     import docker
 

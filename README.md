@@ -1,350 +1,84 @@
-# iperf3 Docker Dashboard
+# Distributed iPerf Network-Testing Platform
 
-A lightweight web dashboard for monitoring multiple Dockerized `iperf3` servers.
+One Raspberry Pi **hub** co-locates iPerf3 server(s), a SQLite-backed **collector**, and a mobile PWA dashboard. Up to four Linux **client agents** register with the collector and run iPerf3 tests on demand. Tests are triggered from the dashboard; results flow back over a polling channel that opens no inbound ports on client devices. The hub is discoverable on the LAN as `iperfserver.local`.
 
-> **Note:** this repo is being restructured into a distributed network-testing platform (hub + collector + client agents + PWA frontend). See issue #1 for the spec and `docs/adr/0001` for the architecture decision. The single-host stack below still runs unchanged from `hub/`.
+Spec: issue #1 · architecture decision: `docs/adr/0001` · vocabulary: `GLOSSARY.md`
 
-The dashboard shows:
+## What it does
 
-- Live Docker network throughput per `iperf3` server
-- RX/TX Mbps per container
-- Last completed `iperf3` test parsed from `iperf3 --json` server logs
-- Normal and reverse test detection
-- Comparable Mbps values for easier comparison with client-side `iperf3` logs
+- The dashboard triggers Tests — pick agent, server, protocol, and duration (TCP default, 10s default).
+- Client agents long-poll the collector for commands, run `iperf3 -c` against the hub, and report client-side throughput plus their device identity.
+- The collector stores every Test in SQLite and ingests server-side results from the iPerf3 servers' JSON logs — the servers push nothing.
+- The PWA (installable to the phone home screen) shows Test history, live progress during a running test, and three comparison views: server-vs-client for the same Test, client agents side by side, and per-device/server timelines over time.
+- Access is open on the trusted LAN; the collector API enforces the pairing token on every agent endpoint.
 
----
-
-## Screenshot
-
-![iperf3 Dashboard](docs/screenshot.png)
-
----
-
-## Project Structure
+## Project structure
 
 ```text
 .
-├── hub
-│   ├── docker-compose.yaml
-│   ├── legacy-dashboard
-│   │   ├── Dockerfile
-│   │   └── app.py
-│   └── collector          # collector service: SQLite history, HTTP API, served frontend
-├── client-agent           # placeholder — client agent built from #4 onward
-├── frontend               # PWA dashboard served by the collector
-├── docs
-│   ├── adr
-│   │   └── 0001-distributed-network-testing-platform.md
-│   ├── agents
-│   └── screenshot.png
-├── AGENTS.md
-├── GLOSSARY.md
-└── README.md
+├── hub              # Docker Compose stack, provisioning, collector service
+├── client-agent     # Linux daemon: install.sh + systemd service
+├── frontend         # PWA served by the collector
+├── docs/adr         # architecture decision records
+├── GLOSSARY.md      # canonical vocabulary: hub, collector, client agent, Test
+└── AGENTS.md
 ```
 
-The `hub/iperf-dashboard-data` directory is used to persist the last completed test results, and `hub/collector-data` persists the collector's SQLite Test history (created when the stack runs).
+## Get started
 
----
+### 1. Provision the hub
 
-## Requirements
+On a fresh Raspberry Pi OS, from a checkout of this repo:
 
-You need:
-
-- Docker
-- Docker Compose
-
-Check that they are installed:
-
-```bash
-docker --version
-docker compose version
-```
-
----
-
-## Download / Clone
-
-Clone this repository:
-
-```bash
-git clone https://github.com/lpleau/iperf-web-server.git
-cd iperf-web-server
-```
-
----
-
-
-## Build and Launch
-
-From the `hub/` directory, run:
-
-```bash
+```sh
 cd hub
-docker compose up -d --build
+./provision.sh
 ```
 
-This will start:
+Installs Docker + Avahi, announces the hub as `iperfserver.local`, and brings up the stack (collector + iPerf3 server(s) + frontend). The script verifies the collector answers and the name resolves. See `hub/README.md` for the optional second iPerf3 server and `.env` configuration.
 
-| Service | Host Port |
+Dashboard: `http://iperfserver.local:8090`
+
+### 2. Install client agents
+
+On each Linux client device (the hub accepts at most 4):
+
+```sh
+cd client-agent
+./install.sh http://iperfserver.local:8090 <agent-name> <pair-token>
+```
+
+The pairing token is `PAIR_TOKEN` from `hub/.env`, or — when that is empty — the token the collector generates at startup, printed in `docker logs collector` on the hub.
+
+### 3. Trigger Tests
+
+Open the dashboard, choose agent, server, protocol, and duration, and trigger. History and the comparison views accumulate from the Tests you actually run — nothing is scheduled or background.
+
+## Ports
+
+| Service | Host port |
 |---|---:|
-| `iperf3-server-1` | `5201` |
-| `iperf3-server-2` | `5202` |
-| `iperf3-server-3` | `5203` |
-| `iperf3-server-4` | `5204` |
-| `iperf-dashboard` | `8080` |
+| `iperf3-server-1` | 5201 |
+| `iperf3-server-2` (optional, `second-server` profile) | 5202 |
+| `collector` (dashboard + API) | 8090 |
 
----
+## Interpreting results
 
-## Open the Dashboard
+These comparison notes remain valid guidance for the platform's server-vs-client view:
 
-Open your browser and go to:
+For a normal test (`iperf3 -c <hub> -p 5201`), the server side reports its **receiver** view and the client side reports its **receiver** view; for a reverse test (`-R`), the server side reports **sender** and the client side still reports its **receiver**. Small differences can remain because the server and client each report their own view of the test. The dashboard's Compare view surfaces both ends of the same Test side by side, so you no longer have to correlate client logs by hand.
 
-```text
-http://localhost:8080
-```
+## Legacy stack
 
-Or, from another machine:
+The single-host dashboard and its Docker-stats live-speed proxy are retired per `docs/adr/0001` — dropped rather than migrated, and removed from this repo. `hub/README.md` documents tearing the old stack down on an existing Pi.
 
-```text
-http://YOUR_SERVER_IP:8080
-```
+## Security note
 
----
-
-## Run iperf3 Tests
-
-### Normal upload test
-
-This sends traffic from the client to the server.
-
-```bash
-iperf3 -c YOUR_SERVER_IP -p 5201 -t 10
-```
-
-In the dashboard, this will usually appear as:
-
-```text
-normal / server RX
-```
-
-Compare the dashboard's `Server Receiver Mbps` with the client-side `receiver` line.
-
----
-
-### Reverse download test
-
-This sends traffic from the server to the client.
-
-```bash
-iperf3 -c YOUR_SERVER_IP -p 5201 -R -t 10
-```
-
-In the dashboard, this will usually appear as:
-
-```text
-reverse / server TX
-```
-
-Compare the dashboard's `Server Sender Mbps` with the client-side `receiver` line.
-
----
-
-## Example Tests Against All Servers
-
-```bash
-iperf3 -c YOUR_SERVER_IP -p 5201 -t 10
-iperf3 -c YOUR_SERVER_IP -p 5202 -t 10
-iperf3 -c YOUR_SERVER_IP -p 5203 -t 10
-iperf3 -c YOUR_SERVER_IP -p 5204 -t 10
-```
-
-Reverse mode:
-
-```bash
-iperf3 -c YOUR_SERVER_IP -p 5201 -R -t 10
-iperf3 -c YOUR_SERVER_IP -p 5202 -R -t 10
-iperf3 -c YOUR_SERVER_IP -p 5203 -R -t 10
-iperf3 -c YOUR_SERVER_IP -p 5204 -R -t 10
-```
-
----
-
-## Rebuild Only the Dashboard
-
-If you change the dashboard code (run from the `hub/` directory):
-
-```bash
-docker compose up -d --build iperf-dashboard
-```
-
----
-
-## Stop the Stack
-
-From the `hub/` directory:
-
-```bash
-docker compose down
-```
-
-To remove saved dashboard data as well (from the `hub/` directory):
-
-```bash
-docker compose down
-rm -rf iperf-dashboard-data
-```
-
----
-
-## How It Works
-
-The dashboard uses two data sources.
-
-### Live Speeds
-
-Live speeds are calculated from Docker container network counters.
-
-These values are useful for real-time monitoring, but may not exactly match `iperf3` client logs because Docker stats can include container networking overhead.
-
-### Last Completed Test
-
-The last completed test is parsed from each `iperf3` server's JSON logs.
-
-That is why each server is started with:
-
-```bash
-iperf3 -s --json --forceflush
-```
-
-These values should be much closer to actual `iperf3` results.
-
----
-
-## Important Comparison Notes
-
-For a normal test:
-
-```bash
-iperf3 -c YOUR_SERVER_IP -p 5201
-```
-
-Compare:
-
-```text
-Dashboard: Server Receiver Mbps
-Client log: receiver
-```
-
-For a reverse test:
-
-```bash
-iperf3 -c YOUR_SERVER_IP -p 5201 -R
-```
-
-Compare:
-
-```text
-Dashboard: Server Sender Mbps
-Client log: receiver
-```
-
-Small differences can still happen because the server and client each report their own view of the test.
-
----
-
-## Configuration
-
-The dashboard supports these environment variables:
-
-| Variable | Default | Description |
-|---|---|---|
-| `IPERF_CONTAINERS` | `iperf3-server-1,iperf3-server-2,iperf3-server-3,iperf3-server-4` | Comma-separated list of container names to monitor |
-| `DATA_FILE` | `/data/last_iperf_results.json` | Location where last completed test results are saved |
-
-Example:
-
-```yaml
-environment:
-  IPERF_CONTAINERS: "iperf3-server-1,iperf3-server-2"
-  DATA_FILE: "/data/last_iperf_results.json"
-```
-
----
-
-## Security Note
-
-The dashboard container mounts the Docker socket:
-
-```yaml
-volumes:
-  - /var/run/docker.sock:/var/run/docker.sock:ro
-```
-
-This is required so the dashboard can read container stats and logs.
-
-Do not expose the dashboard publicly without protection.
-
-For local-only access, bind it to `127.0.0.1`:
-
-```yaml
-ports:
-  - "127.0.0.1:8080:8080"
-```
-
-Then access it locally or through an SSH tunnel.
-
----
+The dashboard is open on the trusted LAN — no login by design. The collector API enforces the pairing token on agent endpoints (registration, command poll, result submission, fail reports); dashboard-facing reads and the trigger stay open. The collector container mounts the Docker socket read-only so its log watcher can read the iPerf3 servers' JSON logs. Do not expose the hub to the public internet.
 
 ## Troubleshooting
 
-### Dashboard shows servers but no completed tests
-
-Make sure the `iperf3` containers are running with JSON output enabled:
-
-```yaml
-command: ["-s", "--json", "--forceflush"]
-```
-
-Then recreate the containers:
-
-```bash
-docker compose up -d --force-recreate
-```
-
-Run a new test after recreating the containers.
-
----
-
-### Live speeds work but last test does not update
-
-Check dashboard logs:
-
-```bash
-docker logs iperf-dashboard
-```
-
-Check an iperf server log:
-
-```bash
-docker logs iperf3-server-1
-```
-
-You should see JSON output after a test completes.
-
----
-
-### Port already in use
-
-If port `8080` is already used, change the dashboard port:
-
-```yaml
-ports:
-  - "8090:8080"
-```
-
-Then open:
-
-```text
-http://YOUR_SERVER_IP:8090
-```
-
+- **Dashboard shows a server but no completed Tests** — the server containers must run with `iperf3 -s --json --forceflush` (the stack does); run a new Test after (re)creating containers.
+- **Server-side number missing from a Test** — check `docker logs collector` for log-watch errors; the watcher needs the Docker socket mount and the server container to exist.
+- **`iperfserver.local` does not resolve** — on the hub: `systemctl status avahi-daemon`, then re-run `hub/provision.sh`.
+- **Port already in use** — change the published port in `hub/docker-compose.yaml`.

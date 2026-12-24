@@ -1,3 +1,11 @@
+# Hub stack: iPerf3 server(s) + the collector, which also serves the PWA
+# frontend on port 8090 (the dashboard is open on the trusted LAN; the
+# collector enforces the pairing token on agent endpoints).
+#
+# Server count is configurable, 1-2 per the spec: iperf3-server-1 always
+# runs; iperf3-server-2 joins when the `second-server` profile is enabled.
+# Keep IPERF_CONTAINERS / SERVER_PORTS in hub/.env in sync with the servers
+# actually running (see hub/.env.example and hub/README.md).
 services:
   iperf3-server-1:
     image: networkstatic/iperf3
@@ -5,41 +13,15 @@ services:
     command: ["-s", "--json", "--forceflush"]
     ports:
       - "5201:5201"
+    restart: unless-stopped
 
   iperf3-server-2:
     image: networkstatic/iperf3
     container_name: iperf3-server-2
+    profiles: ["second-server"]
     command: ["-s", "--json", "--forceflush"]
     ports:
       - "5202:5201"
-
-  iperf3-server-3:
-    image: networkstatic/iperf3
-    container_name: iperf3-server-3
-    command: ["-s", "--json", "--forceflush"]
-    ports:
-      - "5203:5201"
-
-  iperf3-server-4:
-    image: networkstatic/iperf3
-    container_name: iperf3-server-4
-    command: ["-s", "--json", "--forceflush"]
-    ports:
-      - "5204:5201"
-
-  iperf-dashboard:
-    build: ./legacy-dashboard
-    container_name: iperf-dashboard
-    ports:
-      - "8080:8080"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./iperf-dashboard-data:/data
-    environment:
-      IPERF_CONTAINERS: "iperf3-server-1,iperf3-server-2,iperf3-server-3,iperf3-server-4"
-      RUN_THRESHOLD_MBPS: "1.0"
-      IDLE_TIMEOUT_SECONDS: "3"
-      DATA_FILE: "/data/last_runs.json"
     restart: unless-stopped
 
   collector:
@@ -57,18 +39,9 @@ services:
       # Set PAIR_TOKEN in hub/.env; if left empty the collector generates
       # one at startup and prints it to its logs (docker logs collector).
       PAIR_TOKEN: "${PAIR_TOKEN:-}"
-      IPERF_CONTAINERS: "iperf3-server-1,iperf3-server-2,iperf3-server-3,iperf3-server-4"
+      IPERF_CONTAINERS: "${IPERF_CONTAINERS:-iperf3-server-1}"
       # Triggerable server name -> host port, matching the containers above
       # and their published ports (server-N maps to host port 520N).
-      SERVER_PORTS: '{"iperf3-server-1": 5201, "iperf3-server-2": 5202, "iperf3-server-3": 5203, "iperf3-server-4": 5204}'
+      SERVER_PORTS: '${SERVER_PORTS:-{"iperf3-server-1": 5201}}'
       RUN_LOG_WATCHER: "1"
-    restart: unless-stopped
-
-  logs-web:
-    image: amir20/dozzle:latest
-    container_name: logs-web
-    ports:
-      - "8081:8080"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     restart: unless-stopped

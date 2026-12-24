@@ -1,2 +1,4 @@
 flask>=3.0
 docker>=7.0
+# Used by hub/tests stack checks (docker-compose.yaml parsing).
+pyyaml>=6.0
