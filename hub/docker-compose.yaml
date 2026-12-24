@@ -28,7 +28,7 @@ services:
       - "5204:5201"
 
   iperf-dashboard:
-    build: ./iperf-dashboard
+    build: ./legacy-dashboard
     container_name: iperf-dashboard
     ports:
       - "8080:8080"

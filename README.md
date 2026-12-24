@@ -2,6 +2,8 @@
 
 A lightweight web dashboard for monitoring multiple Dockerized `iperf3` servers.
 
+> **Note:** this repo is being restructured into a distributed network-testing platform (hub + collector + client agents + PWA frontend). See issue #1 for the spec and `docs/adr/0001` for the architecture decision. The single-host stack below still runs unchanged from `hub/`.
+
 The dashboard shows:
 
 - Live Docker network throughput per `iperf3` server
@@ -22,17 +24,23 @@ The dashboard shows:
 
 ```text
 .
-├── docker-compose.yaml
-├── iperf-dashboard
-│   ├── Dockerfile
-│   └── app.py
-├── iperf-dashboard-data
-│   └── last_iperf_results.json
-└── docs
-    └── screenshot.png
+├── hub
+│   ├── docker-compose.yaml
+│   ├── legacy-dashboard
+│   │   ├── Dockerfile
+│   │   └── app.py
+│   └── collector          # placeholder — collector built from #3 onward
+├── client-agent           # placeholder — client agent built from #4 onward
+├── frontend               # placeholder — PWA frontend built from #3 onward
+├── docs
+│   ├── adr
+│   └── screenshot.png
+├── AGENTS.md
+├── GLOSSARY.md
+└── README.md
 ```
 
-The `iperf-dashboard-data` directory is used to persist the last completed test results.
+The `hub/iperf-dashboard-data` directory is used to persist the last completed test results (created when the stack runs).
 
 ---
 
@@ -66,9 +74,10 @@ cd iperf-web-server
 
 ## Build and Launch
 
-From the repository root, run:
+From the `hub/` directory, run:
 
 ```bash
+cd hub
 docker compose up -d --build
 ```
 
@@ -160,7 +169,7 @@ iperf3 -c YOUR_SERVER_IP -p 5204 -R -t 10
 
 ## Rebuild Only the Dashboard
 
-If you change the dashboard code:
+If you change the dashboard code (run from the `hub/` directory):
 
 ```bash
 docker compose up -d --build iperf-dashboard
@@ -174,7 +183,7 @@ docker compose up -d --build iperf-dashboard
 docker compose down
 ```
 
-To remove saved dashboard data as well:
+To remove saved dashboard data as well (from the `hub/` directory):
 
 ```bash
 docker compose down
