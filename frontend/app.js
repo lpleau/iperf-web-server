@@ -15,7 +15,6 @@ const LIVE_STATUSES = new Set(["pending", "in_progress"]);
 // Comparison view state: which pane is shown, and which device/server the
 // timeline is filtered by. Kept at module level so the 2s poll re-renders
 // without resetting what the user is looking at.
-const VIEWS = ["server-client", "agents", "timeline"];
 let activeView = "server-client";
 let timelineMode = "agent";
 let timelineValue = "";
@@ -38,6 +37,15 @@ function el(tag, className, text) {
 function mbps(value) {
   if (value === null || value === undefined) return "-";
   return `${value} Mbps`;
+}
+
+// One throughput number plus its muted label: the shared shape of every
+// comparison card's number line.
+function numSpan(value, label) {
+  const frag = document.createDocumentFragment();
+  frag.appendChild(el("span", "throughput", mbps(value)));
+  frag.appendChild(el("span", "muted", label));
+  return frag;
 }
 
 function testCard(test) {
@@ -68,11 +76,9 @@ function testCard(test) {
     (test.server_mbps !== null && test.server_mbps !== undefined);
   if (hasResult) {
     const numbers = el("div");
-    numbers.appendChild(el("span", "throughput", mbps(test.client_mbps)));
-    numbers.appendChild(el("span", "muted", " client-side"));
+    numbers.appendChild(numSpan(test.client_mbps, " client-side"));
     numbers.appendChild(document.createTextNode(" · "));
-    numbers.appendChild(el("span", "throughput", mbps(test.server_mbps)));
-    numbers.appendChild(el("span", "muted", " server-side"));
+    numbers.appendChild(numSpan(test.server_mbps, " server-side"));
     card.appendChild(numbers);
   } else if (LIVE_STATUSES.has(test.status)) {
     card.appendChild(el("div", "muted", "waiting for result"));
@@ -149,7 +155,7 @@ function deltaText(client, server) {
 function comparisonRow(entry) {
   const card = el("div", "test-card");
   const head = el("div", "test-head");
-  head.appendChild(el("strong", null, entry.agent || "(server-side only)"));
+  head.appendChild(el("strong", null, entry.agent));
   head.appendChild(el("span", "muted", `${entry.server} · ${entry.protocol}`));
   card.appendChild(head);
   card.appendChild(
@@ -157,11 +163,9 @@ function comparisonRow(entry) {
   );
 
   const numbers = el("div", "compare-numbers");
-  numbers.appendChild(el("span", "throughput", mbps(entry.client_mbps)));
-  numbers.appendChild(el("span", "muted", " client"));
+  numbers.appendChild(numSpan(entry.client_mbps, " client"));
   numbers.appendChild(document.createTextNode(" vs "));
-  numbers.appendChild(el("span", "throughput", mbps(entry.server_mbps)));
-  numbers.appendChild(el("span", "muted", " server"));
+  numbers.appendChild(numSpan(entry.server_mbps, " server"));
   const delta = deltaText(entry.client_mbps, entry.server_mbps);
   if (delta) numbers.appendChild(el("span", "muted", ` · ${delta}`));
   card.appendChild(numbers);
@@ -176,14 +180,11 @@ function agentCompareCard(entry) {
   card.appendChild(head);
 
   const numbers = el("div", "compare-numbers");
-  numbers.appendChild(el("span", "throughput", mbps(entry.latest_client_mbps)));
-  numbers.appendChild(el("span", "muted", " latest"));
+  numbers.appendChild(numSpan(entry.latest_client_mbps, " latest"));
   numbers.appendChild(document.createTextNode(" · "));
-  numbers.appendChild(el("span", "throughput", mbps(entry.best_client_mbps)));
-  numbers.appendChild(el("span", "muted", " best"));
+  numbers.appendChild(numSpan(entry.best_client_mbps, " best"));
   numbers.appendChild(document.createTextNode(" · "));
-  numbers.appendChild(el("span", "throughput", mbps(entry.average_client_mbps)));
-  numbers.appendChild(el("span", "muted", " avg"));
+  numbers.appendChild(numSpan(entry.average_client_mbps, " avg"));
   card.appendChild(numbers);
   return card;
 }
@@ -210,13 +211,45 @@ function timelineEntry(entry, scale) {
     bar.appendChild(fill);
     card.appendChild(bar);
     const numbers = el("div", "compare-numbers");
-    numbers.appendChild(el("span", "throughput", mbps(value)));
-    numbers.appendChild(el("span", "muted", isClient ? " client" : " server"));
+    numbers.appendChild(numSpan(value, isClient ? " client" : " server"));
     card.appendChild(numbers);
   } else {
-    card.appendChild(el("div", "muted", "waiting for result"));
+    // Failed Tests will never produce a result; queued/running ones may
+    // still be waiting for one.
+    card.appendChild(
+      el(
+        "div",
+        "muted",
+        LIVE_STATUSES.has(entry.status) ? "waiting for result" : "no result recorded"
+      )
+    );
   }
   return card;
+}
+
+// Fetch the timeline for the current filter. The picker handlers and the
+// poll both route through here, so a new selection shows its own Tests
+// right away instead of the previous device's for up to one poll cycle.
+async function fetchTimeline() {
+  if (!timelineValue) {
+    compareData.timeline = [];
+    return;
+  }
+  const response = await fetch(
+    `/api/comparisons/timeline?${timelineMode}=${encodeURIComponent(timelineValue)}`
+  );
+  compareData.timeline = (await response.json()).comparisons;
+}
+
+// Fetch + re-render, used by the picker handlers so the pane updates the
+// moment the user switches device or server.
+async function applyTimelineFilter() {
+  try {
+    await fetchTimeline();
+  } catch (error) {
+    console.error("timeline fetch failed", error);
+  }
+  renderComparison();
 }
 
 function renderTimelinePane(container) {
@@ -230,8 +263,12 @@ function renderTimelinePane(container) {
     button.addEventListener("click", () => {
       if (timelineMode === mode) return;
       timelineMode = mode;
-      timelineValue = ""; // let the next poll seed the first value
-      renderComparison();
+      // Seed the new mode's first value now; the fetch goes out immediately
+      // instead of waiting for the next poll.
+      const values =
+        timelineMode === "agent" ? compareData.agentNames : compareData.servers;
+      timelineValue = values[0] ?? "";
+      applyTimelineFilter();
     });
     toggle.appendChild(button);
   }
@@ -245,14 +282,10 @@ function renderTimelinePane(container) {
   fillSelect(select, values, timelineMode === "agent" ? "No agents registered" : "No servers configured");
   select.addEventListener("change", () => {
     timelineValue = select.value;
-    renderComparison();
+    applyTimelineFilter();
   });
   controls.appendChild(select);
   container.appendChild(controls);
-
-  // Keep module state in sync with the (possibly auto-seeded) picker.
-  if (!timelineValue && values.length > 0) timelineValue = values[0];
-  if (timelineValue && !values.includes(timelineValue)) timelineValue = values[0];
 
   const list = compareData.timeline;
   if (!timelineValue) {
@@ -301,18 +334,12 @@ function renderComparison() {
 
 async function update() {
   try {
-    const timelineQuery = timelineValue
-      ? { [timelineMode]: timelineValue }
-      : null;
     const requests = [
       fetch("/api/tests"),
       fetch("/api/agents"),
       fetch("/api/servers"),
       fetch("/api/comparisons/server-client"),
       fetch("/api/comparisons/agents"),
-      timelineQuery
-        ? fetch(`/api/comparisons/timeline?${new URLSearchParams(timelineQuery)}`)
-        : Promise.resolve(null),
     ];
     const [
       testsResponse,
@@ -320,7 +347,6 @@ async function update() {
       serversResponse,
       serverClientResponse,
       agentCompareResponse,
-      timelineResponse,
     ] = await Promise.all(requests);
 
     const { tests } = await testsResponse.json();
@@ -330,9 +356,15 @@ async function update() {
     compareData.agents = (await agentCompareResponse.json()).comparisons;
     compareData.agentNames = agents.map((agent) => agent.name);
     compareData.servers = servers;
-    compareData.timeline = timelineResponse
-      ? (await timelineResponse.json()).comparisons
-      : [];
+
+    // The timeline filter must stay valid against the loaded lists: seed
+    // or repair it here, then fetch now rather than waiting for a poll.
+    const values =
+      timelineMode === "agent" ? compareData.agentNames : compareData.servers;
+    if (!timelineValue || !values.includes(timelineValue)) {
+      timelineValue = values[0] ?? "";
+    }
+    await fetchTimeline();
 
     const history = document.getElementById("history");
     const agentsEl = document.getElementById("agents");

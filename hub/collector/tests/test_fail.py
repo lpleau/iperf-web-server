@@ -1,4 +1,4 @@
-from helpers import TRIGGER, poll_commands, register
+from helpers import TRIGGER, poll_commands, register, trigger_and_fail
 
 
 def _fail(client, pair_token, test_id, agent="living-room"):
@@ -11,10 +11,7 @@ def _fail(client, pair_token, test_id, agent="living-room"):
 
 def test_a_failed_test_is_marked_failed_in_history(client, pair_token):
     register(client, token=pair_token)
-    client.post("/api/tests/trigger", json=TRIGGER)
-    command = poll_commands(client, pair_token).get_json()["command"]
-
-    response = _fail(client, pair_token, command["id"])
+    response = trigger_and_fail(client, pair_token)
     assert response.status_code == 200
     assert response.get_json()["test"]["status"] == "failed"
 

@@ -8,18 +8,12 @@ RESULT = {
 }
 
 
-from helpers import TRIGGER, poll_commands, register
-
-
-def _submit(client, pair_token, payload):
-    return client.post(
-        "/api/tests/results", json=payload, headers={"X-Pair-Token": pair_token}
-    )
+from helpers import TRIGGER, poll_commands, register, submit
 
 
 def test_submitted_client_agent_result_appears_in_history(client, pair_token):
     register(client, token=pair_token)
-    response = _submit(client, pair_token, RESULT)
+    response = submit(client, pair_token, RESULT)
     assert response.status_code == 201
     tests = client.get("/api/tests").get_json()["tests"]
     assert len(tests) == 1
@@ -39,25 +33,25 @@ def test_result_submission_is_rejected_without_pairing_token(client):
 
 
 def test_result_submission_is_rejected_for_unregistered_agent(client, pair_token):
-    response = _submit(client, pair_token, RESULT)
+    response = submit(client, pair_token, RESULT)
     assert response.status_code == 404
 
 
 def test_result_submission_rejects_malformed_payload(client, pair_token):
     register(client, token=pair_token)
-    response = _submit(client, pair_token, {"agent": "living-room"})
+    response = submit(client, pair_token, {"agent": "living-room"})
     assert response.status_code == 400
 
 
 def test_result_submission_rejects_unknown_protocol(client, pair_token):
     register(client, token=pair_token)
-    response = _submit(client, pair_token, dict(RESULT, protocol="sctp"))
+    response = submit(client, pair_token, dict(RESULT, protocol="sctp"))
     assert response.status_code == 400
 
 
 def test_result_submission_rejects_malformed_timestamp(client, pair_token):
     register(client, token=pair_token)
-    response = _submit(client, pair_token, dict(RESULT, timestamp="not-a-timestamp"))
+    response = submit(client, pair_token, dict(RESULT, timestamp="not-a-timestamp"))
     assert response.status_code == 400
 
 
@@ -66,7 +60,7 @@ def test_submitted_result_completes_its_triggered_command(client, pair_token):
     assert client.post("/api/tests/trigger", json=TRIGGER).status_code == 201
     command = poll_commands(client, pair_token).get_json()["command"]
 
-    response = _submit(
+    response = submit(
         client,
         pair_token,
         dict(RESULT, test_id=command["id"], timestamp="2026-12-23T19:46:00Z"),
@@ -88,7 +82,7 @@ def test_a_result_cannot_complete_another_agents_command(client, pair_token):
     client.post("/api/tests/trigger", json=TRIGGER)
     command = poll_commands(client, pair_token).get_json()["command"]
 
-    response = _submit(
+    response = submit(
         client, pair_token, dict(RESULT, agent="garage", test_id=command["id"])
     )
     assert response.status_code == 404

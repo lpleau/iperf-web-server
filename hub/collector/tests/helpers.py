@@ -23,3 +23,21 @@ def poll_commands(client, pair_token, agent="living-room", wait=0):
         query_string={"wait": wait},
         headers={"X-Pair-Token": pair_token},
     )
+
+
+def submit(client, pair_token, payload):
+    """Submit a completed client-agent Test; returns the HTTP response."""
+    return client.post(
+        "/api/tests/results", json=payload, headers={"X-Pair-Token": pair_token}
+    )
+
+
+def trigger_and_fail(client, pair_token):
+    """Queue a Test for the default agent, claim it, then report it failed."""
+    client.post("/api/tests/trigger", json=TRIGGER)
+    command = poll_commands(client, pair_token).get_json()["command"]
+    return client.post(
+        f"/api/tests/{command['id']}/fail",
+        json={"agent": "living-room"},
+        headers={"X-Pair-Token": pair_token},
+    )

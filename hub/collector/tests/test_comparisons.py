@@ -1,33 +1,20 @@
 import pytest
 
 import ingestion
-from helpers import TRIGGER, poll_commands, register
+from helpers import TRIGGER, poll_commands, register, submit, trigger_and_fail
+
+BASE = {
+    "agent": "living-room",
+    "server": "iperf3-server-1",
+    "protocol": "tcp",
+    "duration_seconds": 10,
+    "timestamp": "2026-12-23T19:40:10Z",
+}
 
 
 def _submit(client, pair_token, **overrides):
     """Submit a completed client-side Test over HTTP."""
-    payload = {
-        "agent": "living-room",
-        "server": "iperf3-server-1",
-        "protocol": "tcp",
-        "duration_seconds": 10,
-        "timestamp": "2026-12-23T19:40:10Z",
-    }
-    payload.update(overrides)
-    return client.post(
-        "/api/tests/results", json=payload, headers={"X-Pair-Token": pair_token}
-    )
-
-
-def _trigger_and_fail(client, pair_token):
-    """Queue a Test, claim it, and report it failed."""
-    client.post("/api/tests/trigger", json=TRIGGER)
-    command = poll_commands(client, pair_token).get_json()["command"]
-    client.post(
-        f"/api/tests/{command['id']}/fail",
-        json={"agent": "living-room"},
-        headers={"X-Pair-Token": pair_token},
-    )
+    return submit(client, pair_token, {**BASE, **overrides})
 
 
 def test_server_client_comparison_pairs_both_ends_of_each_test(
@@ -44,7 +31,7 @@ def test_server_client_comparison_pairs_both_ends_of_each_test(
     )
     # A pending and a failed Test carry no numbers and must not appear.
     client.post("/api/tests/trigger", json=TRIGGER)
-    _trigger_and_fail(client, pair_token)
+    trigger_and_fail(client, pair_token)
 
     response = client.get("/api/comparisons/server-client")
     assert response.status_code == 200
@@ -110,7 +97,7 @@ def test_timeline_shows_one_device_tests_over_time(client, pair_token):
         client_mbps=300.0,
         timestamp="2026-12-23T19:42:00Z",
     )
-    _trigger_and_fail(client, pair_token)
+    trigger_and_fail(client, pair_token)
 
     response = client.get(
         "/api/comparisons/timeline", query_string={"agent": "living-room"}
