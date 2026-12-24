@@ -34,6 +34,8 @@ The dashboard shows:
 ├── frontend               # placeholder — PWA frontend built from #3 onward
 ├── docs
 │   ├── adr
+│   │   └── 0001-distributed-network-testing-platform.md
+│   ├── agents
 │   └── screenshot.png
 ├── AGENTS.md
 ├── GLOSSARY.md
@@ -178,6 +180,8 @@ docker compose up -d --build iperf-dashboard
 ---
 
 ## Stop the Stack
+
+From the `hub/` directory:
 
 ```bash
 docker compose down
