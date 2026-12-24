@@ -157,7 +157,9 @@ main {
 }
 
 .trigger-message.trigger-ok {
-  color: var(--accent);
+  /* Feedback text, not data: the throughput accent stays reserved for
+     numbers and completed results (user story 5). */
+  color: var(--text);
 }
 
 .trigger-message.trigger-error {

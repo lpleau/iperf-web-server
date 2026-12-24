@@ -9,6 +9,9 @@ const STATUS_LABELS = {
   failed: "failed",
 };
 
+// One definition of "still running", shared by every status-dependent branch.
+const LIVE_STATUSES = new Set(["pending", "in_progress"]);
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -55,7 +58,7 @@ function testCard(test) {
     numbers.appendChild(el("span", "throughput", mbps(test.server_mbps)));
     numbers.appendChild(el("span", "muted", " server-side"));
     card.appendChild(numbers);
-  } else if (test.status === "pending" || test.status === "in_progress") {
+  } else if (LIVE_STATUSES.has(test.status)) {
     card.appendChild(el("div", "muted", "waiting for result"));
   }
 
@@ -96,14 +99,17 @@ async function triggerTest(event) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const body = await response.json();
+    // A non-JSON error body (proxy, gateway) must not masquerade as
+    // "collector unreachable": parse defensively and fall back to the status.
+    const body = await response.json().catch(() => null);
     // Error text comes from the network: set via textContent, never markup.
     if (response.ok) {
       message.textContent = `Test queued: ${payload.agent} → ${payload.server}`;
       message.className = "trigger-ok";
       update();
     } else {
-      message.textContent = body.error || `trigger failed (${response.status})`;
+      message.textContent =
+        (body && body.error) || `trigger failed (${response.status})`;
       message.className = "trigger-error";
     }
   } catch (error) {

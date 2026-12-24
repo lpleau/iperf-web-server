@@ -13,6 +13,7 @@ def test_dashboard_serves_the_app_script(client):
     response = client.get("/app.js")
     assert response.status_code == 200
     body = response.get_data(as_text=True)
-    assert "triggerTest" in body
+    # Contract-level assertions only: which endpoints the app talks to.
+    # Internal JS names (function identifiers) are not a contract.
     assert "/api/tests/trigger" in body
     assert "/api/servers" in body

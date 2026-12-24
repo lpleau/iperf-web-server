@@ -20,11 +20,18 @@ If `PAIR_TOKEN` is unset the collector generates one at startup and logs it. Set
 
 ## HTTP API
 
-- `POST /api/agents/register` — agent registration (pairing token required, header `X-Pair-Token`)
+Agent endpoints require the pairing token (header `X-Pair-Token`); the
+dashboard-facing reads and the trigger are open on the trusted LAN.
+
+- `POST /api/agents/register` — agent registration (pairing token required)
+- `GET /api/agents/<agent>/commands` — command long-poll (pairing token required)
 - `POST /api/tests/results` — submit a completed client-agent Test (pairing token required)
-- `GET /api/tests` — Test history (open on the trusted LAN)
-- `GET /api/agents` — registered client agents (open on the trusted LAN)
-- `/` — the PWA frontend
+- `POST /api/tests/<id>/fail` — report a Test the agent could not run (pairing token required)
+- `POST /api/tests/trigger` — queue a new Test for a client agent (open)
+- `GET /api/tests` — Test history (open)
+- `GET /api/agents` — registered client agents (open)
+- `GET /api/servers` — the configured triggerable iPerf3 servers (open)
+- `/` and `/<path:filename>` — the PWA frontend and its assets
 
 ## Tests
 
