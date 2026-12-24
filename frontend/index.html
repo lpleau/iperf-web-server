@@ -13,13 +13,38 @@
 <body>
   <header>
     <h1>iPerf Test Dashboard</h1>
-    <p class="muted">Test history from the hub collector</p>
+    <p class="muted">Trigger tests and watch results from the hub collector</p>
   </header>
   <main>
-    <section class="card">
-      <h2>Test history</h2>
-      <div id="history" class="history"></div>
-    </section>
+    <div class="stack">
+      <section class="card">
+        <h2>Run a test</h2>
+        <form id="trigger-form" class="trigger-form">
+          <label>Client agent
+            <select id="trigger-agent" name="agent" required></select>
+          </label>
+          <label>iPerf3 server
+            <select id="trigger-server" name="server" required></select>
+          </label>
+          <label>Protocol
+            <select id="trigger-protocol" name="protocol">
+              <option value="tcp" selected>TCP</option>
+              <option value="udp">UDP</option>
+            </select>
+          </label>
+          <label>Duration (seconds)
+            <input id="trigger-duration" name="duration_seconds" type="number"
+                   value="10" min="1" step="1" required>
+          </label>
+          <button type="submit" id="trigger-button">Run test</button>
+        </form>
+        <div id="trigger-message" class="trigger-message" role="status"></div>
+      </section>
+      <section class="card">
+        <h2>Test history</h2>
+        <div id="history" class="history"></div>
+      </section>
+    </div>
     <section class="card">
       <h2>Client agents</h2>
       <div id="agents" class="agents"></div>

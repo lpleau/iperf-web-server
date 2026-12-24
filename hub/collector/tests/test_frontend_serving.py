@@ -1,0 +1,18 @@
+def test_dashboard_serves_the_trigger_controls(client):
+    # The PWA is an HTTP consumer of the collector: the served page must
+    # expose the trigger controls (agent, server, protocol, duration).
+    response = client.get("/")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    for control in ("trigger-form", "trigger-agent", "trigger-server",
+                    "trigger-protocol", "trigger-duration"):
+        assert control in body
+
+
+def test_dashboard_serves_the_app_script(client):
+    response = client.get("/app.js")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert "triggerTest" in body
+    assert "/api/tests/trigger" in body
+    assert "/api/servers" in body

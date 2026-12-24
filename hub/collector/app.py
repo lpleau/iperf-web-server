@@ -128,6 +128,12 @@ def create_app(database=None, pair_token=None, server_ports=None, frontend_dir=N
             "duration_seconds": row["duration_seconds"],
         }
 
+    @app.get("/api/servers")
+    def list_servers():
+        """Dashboard-facing: the triggerable iPerf3 servers, so the UI can
+        populate its server picker without guessing the configured names."""
+        return jsonify({"servers": sorted(app.config["SERVER_PORTS"])})
+
     @app.post("/api/tests/trigger")
     def trigger_test():
         """Dashboard-facing (open on the trusted LAN): queue a Test for an
