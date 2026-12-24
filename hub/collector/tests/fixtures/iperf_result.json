@@ -1,0 +1,25 @@
+{
+  "start": {
+    "timestamp": { "time": "2026-12-23T19:40:12Z", "seq_number": 0 },
+    "test_start": {
+      "protocol": "TCP",
+      "num_streams": 1,
+      "duration": 10,
+      "omit": 0,
+      "blocks": 0,
+      "reverse": 0,
+      "tos": 0,
+      "target": 0
+    }
+  },
+  "intervals": [
+    { "stream": { "bits_per_second": 500000000 }, "sum": { "bits_per_second": 500000000, "bytes": 625000000 } },
+    { "stream": { "bits_per_second": 940000000 }, "sum": { "bits_per_second": 940000000, "bytes": 1175000000 } }
+  ],
+  "end": {
+    "sum_sent": { "bits_per_second": 742000000, "bytes": 927500000, "retransmits": 0, "start": 0, "seconds": 10 },
+    "sum_received": { "bits_per_second": 943000000, "bytes": 1178750000, "start": 0, "seconds": 10 },
+    "sum": { "bits_per_second": 943000000, "bytes": 1178750000 }
+  },
+  "iperf3": { "version": "3.1.3" }
+}

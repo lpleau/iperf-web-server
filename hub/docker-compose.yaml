@@ -42,6 +42,21 @@ services:
       DATA_FILE: "/data/last_runs.json"
     restart: unless-stopped
 
+  collector:
+    build:
+      context: ..
+      dockerfile: hub/collector/Dockerfile
+    container_name: collector
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./collector-data:/data
+    environment:
+      PAIR_TOKEN: "${PAIR_TOKEN:-}"
+      IPERF_CONTAINERS: "iperf3-server-1,iperf3-server-2,iperf3-server-3,iperf3-server-4"
+      RUN_LOG_WATCHER: "1"
+    restart: unless-stopped
+
   logs-web:
     image: amir20/dozzle:latest
     container_name: logs-web

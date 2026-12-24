@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iPerf Test Dashboard</title>
+  <meta name="theme-color" content="#0f1115">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <h1>iPerf Test Dashboard</h1>
+    <p class="muted">Test history from the hub collector</p>
+  </header>
+  <main>
+    <section class="card">
+      <h2>Test history</h2>
+      <div id="history" class="history"></div>
+    </section>
+    <section class="card">
+      <h2>Client agents</h2>
+      <div id="agents" class="agents"></div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -29,9 +29,9 @@ The dashboard shows:
 │   ├── legacy-dashboard
 │   │   ├── Dockerfile
 │   │   └── app.py
-│   └── collector          # placeholder — collector built from #3 onward
+│   └── collector          # collector service: SQLite history, HTTP API, served frontend
 ├── client-agent           # placeholder — client agent built from #4 onward
-├── frontend               # placeholder — PWA frontend built from #3 onward
+├── frontend               # PWA dashboard served by the collector
 ├── docs
 │   ├── adr
 │   │   └── 0001-distributed-network-testing-platform.md
@@ -42,7 +42,7 @@ The dashboard shows:
 └── README.md
 ```
 
-The `hub/iperf-dashboard-data` directory is used to persist the last completed test results (created when the stack runs).
+The `hub/iperf-dashboard-data` directory is used to persist the last completed test results, and `hub/collector-data` persists the collector's SQLite Test history (created when the stack runs).
 
 ---
 
